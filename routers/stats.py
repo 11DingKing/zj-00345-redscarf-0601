@@ -112,7 +112,9 @@ def get_stats_by_star(db: Session = Depends(get_db)):
     no_star_count = db.query(func.count(models.Volunteer.id)).filter(
         models.Volunteer.star_level_id.is_(None)
     ).scalar() or 0
-    no_star_hours = db.query(func.sum(models.Volunteer.total_service_hours)).filter(
+    no_star_hours = db.query(func.sum(models.ServiceRecord.service_hours)).join(
+        models.Volunteer, models.ServiceRecord.volunteer_id == models.Volunteer.id
+    ).filter(
         models.Volunteer.star_level_id.is_(None)
     ).scalar() or 0.0
     result.append(schemas.StarStats(
@@ -126,7 +128,9 @@ def get_stats_by_star(db: Session = Depends(get_db)):
         count = db.query(func.count(models.Volunteer.id)).filter(
             models.Volunteer.star_level_id == sl.id
         ).scalar() or 0
-        hours = db.query(func.sum(models.Volunteer.total_service_hours)).filter(
+        hours = db.query(func.sum(models.ServiceRecord.service_hours)).join(
+            models.Volunteer, models.ServiceRecord.volunteer_id == models.Volunteer.id
+        ).filter(
             models.Volunteer.star_level_id == sl.id
         ).scalar() or 0.0
         result.append(schemas.StarStats(

@@ -10,8 +10,27 @@ def init_db():
     try:
         if db.query(models.School).count() == 0:
             seed_data(db)
+        recompute_volunteer_hours(db)
     finally:
         db.close()
+
+
+def recompute_volunteer_hours(db: Session):
+    from sqlalchemy import func
+    star_levels = db.query(models.StarLevel).order_by(models.StarLevel.min_hours.desc()).all()
+    volunteers = db.query(models.Volunteer).all()
+    for volunteer in volunteers:
+        total = db.query(func.sum(models.ServiceRecord.service_hours)).filter(
+            models.ServiceRecord.volunteer_id == volunteer.id
+        ).scalar() or 0.0
+        volunteer.total_service_hours = total
+        new_star = None
+        for sl in star_levels:
+            if total >= sl.min_hours:
+                new_star = sl
+                break
+        volunteer.star_level_id = new_star.id if new_star else None
+    db.commit()
 
 
 def seed_data(db: Session):
@@ -70,8 +89,6 @@ def seed_data(db: Session):
             parent_name="李先生", parent_phone="13912345681",
             preferred_topic="新中国发展史",
             status=models.VolunteerStatus.CERTIFIED,
-            star_level_id=star_levels[0].id,
-            total_service_hours=18.5,
             registration_date=today - timedelta(days=90),
             certification_date=today - timedelta(days=60),
             notes="持证上岗，表现优秀"
@@ -82,8 +99,6 @@ def seed_data(db: Session):
             parent_name="周女士", parent_phone="13912345682",
             preferred_topic="雷锋精神",
             status=models.VolunteerStatus.CERTIFIED,
-            star_level_id=star_levels[1].id,
-            total_service_hours=42.0,
             registration_date=today - timedelta(days=180),
             certification_date=today - timedelta(days=150),
             notes="二星级讲解员，深受观众喜爱"
@@ -118,8 +133,6 @@ def seed_data(db: Session):
             parent_name="王先生", parent_phone="13912345685",
             preferred_topic="全面党史",
             status=models.VolunteerStatus.CERTIFIED,
-            star_level_id=star_levels[4].id,
-            total_service_hours=168.5,
             registration_date=today - timedelta(days=600),
             certification_date=today - timedelta(days=570),
             notes="五星级金牌讲解员，培训助教"
@@ -298,27 +311,29 @@ def seed_data(db: Session):
     service_records = []
     teachers = ["王老师", "李老师", "张老师", "刘老师", "陈老师"]
     ratings = [4, 5, 5, 4, 5, 5, 4]
-
-    certified_volunteers = volunteers[3:8]
     hours_pattern = [2.0, 1.5, 2.5, 2.0, 3.0, 1.5, 2.0]
 
+    certified_volunteers = volunteers[3:8]
+    target_hours = [12.0, 32.0, 62.0, 102.0, 152.0]
+
     for vi, v in enumerate(certified_volunteers):
-        base_days_ago = 60 + vi * 30
-        num_records = 6 + vi * 4
-        for ri in range(num_records):
-            service_date = today - timedelta(days=base_days_ago - ri * 7 - vi * 2)
-            if service_date < today:
-                hours = hours_pattern[(ri + vi) % len(hours_pattern)]
-                service_records.append(models.ServiceRecord(
-                    volunteer_id=v.id,
-                    time_slot_id=None,
-                    service_date=service_date,
-                    service_hours=hours,
-                    audience_count=20 + ri * 3 + vi * 5,
-                    teacher_name=teachers[(ri + vi) % len(teachers)],
-                    teacher_rating=ratings[(ri + vi) % len(ratings)],
-                    teacher_comments="讲解认真细致，观众反馈良好" if ratings[(ri + vi) % len(ratings)] >= 4 else "基本完成讲解任务，继续努力"
-                ))
+        accumulated = 0.0
+        ri = 0
+        while accumulated < target_hours[vi]:
+            service_date = today - timedelta(days=2 + ri * 2 + vi * 5)
+            hours = hours_pattern[(ri + vi) % len(hours_pattern)]
+            service_records.append(models.ServiceRecord(
+                volunteer_id=v.id,
+                time_slot_id=None,
+                service_date=service_date,
+                service_hours=hours,
+                audience_count=20 + ri * 3 + vi * 5,
+                teacher_name=teachers[(ri + vi) % len(teachers)],
+                teacher_rating=ratings[(ri + vi) % len(ratings)],
+                teacher_comments="讲解认真细致，观众反馈良好" if ratings[(ri + vi) % len(ratings)] >= 4 else "基本完成讲解任务，继续努力"
+            ))
+            accumulated += hours
+            ri += 1
 
     db.add_all(service_records)
     db.commit()

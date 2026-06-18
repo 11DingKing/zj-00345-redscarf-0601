@@ -121,6 +121,14 @@ class Training(TrainingBase):
         from_attributes = True
 
 
+class TrainingBrief(TrainingBase):
+    id: int
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
 class TrainingAttendanceBase(BaseModel):
     volunteer_id: int
     training_id: int
@@ -135,7 +143,7 @@ class TrainingAttendanceCreate(TrainingAttendanceBase):
 class TrainingAttendance(TrainingAttendanceBase):
     id: int
     created_at: datetime
-    training: Optional[Training] = None
+    training: Optional[TrainingBrief] = None
 
     class Config:
         from_attributes = True
@@ -205,7 +213,7 @@ class TimeSlotClaim(BaseModel):
 
 class ServiceRecordBase(BaseModel):
     volunteer_id: int
-    time_slot_id: int
+    time_slot_id: Optional[int] = None
     service_date: date
     service_hours: float
     audience_count: int = 0
@@ -270,4 +278,6 @@ class OverviewStats(BaseModel):
 
 
 Volunteer.model_rebuild()
+VolunteerDetail.model_rebuild()
 Training.model_rebuild()
+TrainingBrief.model_rebuild()
