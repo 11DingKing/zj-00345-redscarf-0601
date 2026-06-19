@@ -272,6 +272,253 @@ def seed_data(db: Session):
     ]
     db.add_all(assessments)
 
+    assessment_topics = [
+        models.AssessmentTopic(
+            name="革命先烈事迹",
+            description="涵盖革命烈士纪念馆主要展区的讲解内容",
+            pass_score=70.0,
+            is_active=True
+        ),
+        models.AssessmentTopic(
+            name="抗日战争历史",
+            description="抗日战争主题展区的讲解考核",
+            pass_score=70.0,
+            is_active=True
+        ),
+        models.AssessmentTopic(
+            name="长征故事",
+            description="长征精神主题展区讲解",
+            pass_score=70.0,
+            is_active=True
+        ),
+        models.AssessmentTopic(
+            name="新中国发展史",
+            description="建国以来重大历史事件讲解",
+            pass_score=70.0,
+            is_active=True
+        ),
+        models.AssessmentTopic(
+            name="雷锋精神",
+            description="雷锋事迹与精神传承展区",
+            pass_score=65.0,
+            is_active=True
+        ),
+        models.AssessmentTopic(
+            name="改革开放历程",
+            description="改革开放伟大成就展区",
+            pass_score=70.0,
+            is_active=True
+        ),
+    ]
+    db.add_all(assessment_topics)
+    db.flush()
+
+    training_batches = [
+        models.TrainingBatch(
+            name="2026年春季讲解员培训班（第一期）",
+            topic_id=assessment_topics[0].id,
+            description="针对革命先烈事迹主题的系统培训，共4次课程",
+            min_attendance_rate=75.0,
+            capacity=25,
+            status=models.TrainingBatchStatus.IN_PROGRESS,
+            start_date=today - timedelta(days=25),
+            end_date=today - timedelta(days=5)
+        ),
+        models.TrainingBatch(
+            name="2026年春季讲解员培训班（第二期）",
+            topic_id=assessment_topics[3].id,
+            description="新中国发展史主题进阶培训",
+            min_attendance_rate=80.0,
+            capacity=20,
+            status=models.TrainingBatchStatus.ENROLLING,
+            start_date=today + timedelta(days=3),
+            end_date=today + timedelta(days=20)
+        ),
+    ]
+    db.add_all(training_batches)
+    db.flush()
+
+    training_sessions = []
+    for i, batch in enumerate(training_batches):
+        if i == 0:
+            session_dates = [25, 20, 15, 5]
+            session_titles = [
+                "第1课：革命先烈生平概述",
+                "第2课：重点展品背景深度解析",
+                "第3课：讲解礼仪与话术训练",
+                "第4课：模拟讲解与互动技巧"
+            ]
+            for j in range(4):
+                training_sessions.append(models.TrainingSession(
+                    batch_id=batch.id,
+                    session_no=j + 1,
+                    title=session_titles[j],
+                    session_date=today - timedelta(days=session_dates[j]),
+                    start_time="09:00",
+                    end_time="11:30",
+                    location=f"培训室{'A' if j % 2 == 0 else 'B'}",
+                    trainer=["张主任", "李讲师", "王队长", "专家讲师团"][j],
+                    content=f"{session_titles[j]}详细内容"
+                ))
+        else:
+            for j in range(3):
+                training_sessions.append(models.TrainingSession(
+                    batch_id=batch.id,
+                    session_no=j + 1,
+                    title=f"第{j + 1}课：新中国发展史{'开篇' if j == 0 else '进阶' if j == 1 else '综合'}",
+                    session_date=today + timedelta(days=3 + j * 7),
+                    start_time="14:00",
+                    end_time="16:30",
+                    location="培训室C",
+                    trainer="党史专家团",
+                    content=f"新中国发展史系列课程第{j + 1}讲"
+                ))
+    db.add_all(training_sessions)
+    db.flush()
+
+    training_volunteers = [volunteers[1], volunteers[2], volunteers[3]]
+    enrollments = []
+    for v in training_volunteers:
+        enrollments.append(models.Enrollment(
+            volunteer_id=v.id,
+            batch_id=training_batches[0].id,
+            status=models.EnrollmentStatus.COMPLETED,
+            enrolled_at=today - timedelta(days=28),
+            completed_at=today - timedelta(days=4)
+        ))
+    enrollments.append(models.Enrollment(
+        volunteer_id=volunteers[0].id,
+        batch_id=training_batches[0].id,
+        status=models.EnrollmentStatus.ENROLLED,
+        enrolled_at=today - timedelta(days=26)
+    ))
+    db.add_all(enrollments)
+    db.flush()
+
+    session_attendances = []
+    batch_1_sessions = [s for s in training_sessions if s.batch_id == training_batches[0].id]
+    for en in enrollments[:3]:
+        for session in batch_1_sessions:
+            session_attendances.append(models.SessionAttendance(
+                enrollment_id=en.id,
+                session_id=session.id,
+                volunteer_id=en.volunteer_id,
+                attended=True,
+                checked_at=today - timedelta(days=5)
+            ))
+    en4 = enrollments[3]
+    for idx, session in enumerate(batch_1_sessions):
+        session_attendances.append(models.SessionAttendance(
+            enrollment_id=en4.id,
+            session_id=session.id,
+            volunteer_id=en4.volunteer_id,
+            attended=idx < 2,
+            checked_at=today - timedelta(days=5) if idx < 2 else None
+        ))
+    db.add_all(session_attendances)
+    db.flush()
+
+    criteria_data = [
+        ("仪容仪表与站姿", "着装规范、站姿端正、精神面貌", 15.0, 1),
+        ("讲解内容准确性", "史实准确、数据无误、内容完整", 30.0, 2),
+        ("语言表达流畅度", "吐字清晰、语速适中、感染力强", 25.0, 3),
+        ("互动与应变能力", "观众提问应答、突发情况处理", 20.0, 4),
+        ("讲解时间把控", "时长合理、重点突出、节奏得当", 10.0, 5),
+    ]
+    criteria = []
+    for topic in assessment_topics[:4]:
+        for name, desc, max_score, order in criteria_data:
+            c = models.AssessmentCriterion(
+                topic_id=topic.id,
+                name=name,
+                description=desc,
+                max_score=max_score,
+                sort_order=order
+            )
+            criteria.append(c)
+    db.add_all(criteria)
+    db.flush()
+
+    questions_data = [
+        ("请介绍一位你最熟悉的革命先烈的主要事迹？", "按讲解内容准确性评分"),
+        ("面对观众提出超出准备范围的问题，你如何应对？", "考察应变能力和知识储备"),
+        ("如何在讲解中调动不同年龄段观众的兴趣？", "考察互动能力和讲解技巧"),
+    ]
+    questions = []
+    for topic in assessment_topics[:4]:
+        for idx, (q, ref) in enumerate(questions_data):
+            questions.append(models.AssessmentQuestion(
+                topic_id=topic.id,
+                question=q,
+                reference_answer=ref,
+                sort_order=idx + 1
+            ))
+    db.add_all(questions)
+    db.flush()
+
+    v2_assessments = []
+    assessment_scores_list = []
+    certifications_list = []
+
+    certified_cases = [
+        (volunteers[3], 3, [60, 150, 270, 420, 570][0], ["考评组A", 88.0, "讲解流畅，富有感染力，通过考核"]),
+        (volunteers[4], 4, [60, 150, 270, 420, 570][1], ["考评组B", 92.0, "情感真挚，互动性强，优秀通过"]),
+        (volunteers[5], 5, [60, 150, 270, 420, 570][2], ["考评组A", 90.5, "历史知识扎实，讲解条理清晰"]),
+        (volunteers[6], 3, [60, 150, 270, 420, 570][3], ["考评组C", 95.0, "表现卓越，可作为培训助教候选人"]),
+        (volunteers[7], 2, [60, 150, 270, 420, 570][4], ["馆长亲考", 97.5, "金牌讲解员水平，全馆通讲能力"]),
+    ]
+
+    for v, tidx, days_ago, meta in certified_cases:
+        examiner, total_score_val, comment = meta
+        topic = assessment_topics[tidx] if tidx < len(assessment_topics) else assessment_topics[0]
+        criteria_for_topic = [c for c in criteria if c.topic_id == topic.id]
+
+        a = models.Assessment(
+            volunteer_id=v.id,
+            topic_id=topic.id,
+            training_batch_id=training_batches[0].id if tidx < 3 else None,
+            assessment_date=today - timedelta(days=days_ago),
+            topic=topic.name,
+            score=float(total_score_val),
+            result=models.AssessmentResult.PASSED,
+            is_retake=False,
+            attempt_no=1,
+            examiner=examiner,
+            comments=comment
+        )
+        v2_assessments.append(a)
+        db.add(a)
+        db.flush()
+
+        if criteria_for_topic:
+            remaining = total_score_val
+            for ci, c in enumerate(criteria_for_topic):
+                if ci < len(criteria_for_topic) - 1:
+                    s_val = round(c.max_score * (total_score_val / 100.0), 1)
+                    remaining -= s_val
+                else:
+                    s_val = round(remaining, 1)
+                assessment_scores_list.append(models.AssessmentScore(
+                    assessment_id=a.id,
+                    criterion_id=c.id,
+                    score=float(s_val),
+                    comments="评分项表现良好"
+                ))
+
+        cert_no = f"HLJ{2026 if days_ago < 365 else 2025}{topic.id:03d}{v.id:04d}{a.id:05d}"
+        certifications_list.append(models.VolunteerCertification(
+            volunteer_id=v.id,
+            topic_id=topic.id,
+            assessment_id=a.id,
+            certificate_no=cert_no,
+            issued_date=today - timedelta(days=days_ago),
+            is_active=True
+        ))
+
+    db.add_all(assessment_scores_list)
+    db.add_all(certifications_list)
+    db.flush()
+
     topics = ["革命先烈事迹", "抗日战争历史", "长征故事", "新中国发展史", "雷锋精神", "改革开放历程"]
     locations = ["展厅A", "展厅B", "展厅C", "中央大厅", "专题展区"]
     time_slots = []
@@ -341,6 +588,15 @@ def seed_data(db: Session):
     print(f"  - 学校: {db.query(models.School).count()} 所")
     print(f"  - 星级标准: {db.query(models.StarLevel).count()} 个")
     print(f"  - 志愿者: {db.query(models.Volunteer).count()} 名")
-    print(f"  - 培训课程: {db.query(models.Training).count()} 场")
+    print(f"  - 考核主题: {db.query(models.AssessmentTopic).count()} 个")
+    print(f"  - 培训期次: {db.query(models.TrainingBatch).count()} 期")
+    print(f"  - 培训课次: {db.query(models.TrainingSession).count()} 节")
+    print(f"  - 报名入班: {db.query(models.Enrollment).count()} 人次")
+    print(f"  - 课次出勤: {db.query(models.SessionAttendance).count()} 条")
+    print(f"  - 评分项: {db.query(models.AssessmentCriterion).count()} 项")
+    print(f"  - 考核题目: {db.query(models.AssessmentQuestion).count()} 道")
+    print(f"  - 培训课程(旧): {db.query(models.Training).count()} 场")
     print(f"  - 考核记录: {db.query(models.Assessment).count()} 条")
+    print(f"  - 评分明细: {db.query(models.AssessmentScore).count()} 条")
+    print(f"  - 讲解资格证: {db.query(models.VolunteerCertification).count()} 张")
     print(f"  - 服务记录: {db.query(models.ServiceRecord).count()} 条")

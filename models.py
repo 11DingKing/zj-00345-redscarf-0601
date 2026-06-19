@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Date, DateTime, ForeignKey, Text, Float, Enum as SAEnum
+from sqlalchemy import Column, Integer, String, Date, DateTime, ForeignKey, Text, Float, Enum as SAEnum, Boolean
 from sqlalchemy.orm import relationship
 from datetime import datetime, date
 from database import Base
@@ -17,6 +17,20 @@ class AssessmentResult(str, enum.Enum):
     PENDING = "待考核"
     PASSED = "通过"
     FAILED = "未通过"
+
+
+class TrainingBatchStatus(str, enum.Enum):
+    DRAFT = "草稿"
+    ENROLLING = "报名中"
+    IN_PROGRESS = "进行中"
+    COMPLETED = "已完成"
+    CANCELLED = "已取消"
+
+
+class EnrollmentStatus(str, enum.Enum):
+    ENROLLED = "已入班"
+    DROPPED = "已退班"
+    COMPLETED = "已完成培训"
 
 
 class TimeSlotStatus(str, enum.Enum):
@@ -77,6 +91,159 @@ class Volunteer(Base):
     assessments = relationship("Assessment", back_populates="volunteer")
     time_slots = relationship("TimeSlot", back_populates="volunteer")
     service_records = relationship("ServiceRecord", back_populates="volunteer")
+    enrollments = relationship("Enrollment", back_populates="volunteer")
+    certifications = relationship("VolunteerCertification", back_populates="volunteer")
+
+
+class AssessmentTopic(Base):
+    __tablename__ = "assessment_topics"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False, unique=True)
+    description = Column(Text)
+    pass_score = Column(Float, default=60.0)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    criteria = relationship("AssessmentCriterion", back_populates="topic")
+    questions = relationship("AssessmentQuestion", back_populates="topic")
+    assessments = relationship("Assessment", back_populates="topic_obj")
+    certifications = relationship("VolunteerCertification", back_populates="topic")
+
+
+class TrainingBatch(Base):
+    __tablename__ = "training_batches"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False)
+    topic_id = Column(Integer, ForeignKey("assessment_topics.id"))
+    description = Column(Text)
+    min_attendance_rate = Column(Float, default=80.0)
+    capacity = Column(Integer, default=30)
+    status = Column(SAEnum(TrainingBatchStatus), default=TrainingBatchStatus.DRAFT)
+    start_date = Column(Date)
+    end_date = Column(Date)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    topic = relationship("AssessmentTopic")
+    sessions = relationship("TrainingSession", back_populates="batch", cascade="all, delete-orphan")
+    enrollments = relationship("Enrollment", back_populates="batch", cascade="all, delete-orphan")
+    assessments = relationship("Assessment", back_populates="training_batch")
+
+
+class TrainingSession(Base):
+    __tablename__ = "training_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    batch_id = Column(Integer, ForeignKey("training_batches.id"), nullable=False)
+    session_no = Column(Integer, nullable=False)
+    title = Column(String(100), nullable=False)
+    session_date = Column(Date, nullable=False)
+    start_time = Column(String(10))
+    end_time = Column(String(10))
+    location = Column(String(100))
+    trainer = Column(String(50))
+    content = Column(Text)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    batch = relationship("TrainingBatch", back_populates="sessions")
+    attendances = relationship("SessionAttendance", back_populates="session", cascade="all, delete-orphan")
+
+
+class Enrollment(Base):
+    __tablename__ = "enrollments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    volunteer_id = Column(Integer, ForeignKey("volunteers.id"), nullable=False)
+    batch_id = Column(Integer, ForeignKey("training_batches.id"), nullable=False)
+    status = Column(SAEnum(EnrollmentStatus), default=EnrollmentStatus.ENROLLED)
+    enrolled_at = Column(DateTime, default=datetime.utcnow)
+    completed_at = Column(DateTime)
+    notes = Column(Text)
+
+    volunteer = relationship("Volunteer", back_populates="enrollments")
+    batch = relationship("TrainingBatch", back_populates="enrollments")
+    attendances = relationship("SessionAttendance", back_populates="enrollment", cascade="all, delete-orphan")
+
+
+class SessionAttendance(Base):
+    __tablename__ = "session_attendances"
+
+    id = Column(Integer, primary_key=True, index=True)
+    enrollment_id = Column(Integer, ForeignKey("enrollments.id"), nullable=False)
+    session_id = Column(Integer, ForeignKey("training_sessions.id"), nullable=False)
+    volunteer_id = Column(Integer, ForeignKey("volunteers.id"), nullable=False)
+    attended = Column(Boolean, default=False)
+    late = Column(Boolean, default=False)
+    leave_early = Column(Boolean, default=False)
+    checked_at = Column(DateTime)
+    remarks = Column(Text)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    enrollment = relationship("Enrollment", back_populates="attendances")
+    session = relationship("TrainingSession", back_populates="attendances")
+    volunteer = relationship("Volunteer")
+
+
+class AssessmentCriterion(Base):
+    __tablename__ = "assessment_criteria"
+
+    id = Column(Integer, primary_key=True, index=True)
+    topic_id = Column(Integer, ForeignKey("assessment_topics.id"), nullable=False)
+    name = Column(String(100), nullable=False)
+    description = Column(Text)
+    max_score = Column(Float, default=20.0)
+    sort_order = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    topic = relationship("AssessmentTopic", back_populates="criteria")
+    scores = relationship("AssessmentScore", back_populates="criterion", cascade="all, delete-orphan")
+
+
+class AssessmentQuestion(Base):
+    __tablename__ = "assessment_questions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    topic_id = Column(Integer, ForeignKey("assessment_topics.id"), nullable=False)
+    question = Column(Text, nullable=False)
+    reference_answer = Column(Text)
+    sort_order = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    topic = relationship("AssessmentTopic", back_populates="questions")
+
+
+class AssessmentScore(Base):
+    __tablename__ = "assessment_scores"
+
+    id = Column(Integer, primary_key=True, index=True)
+    assessment_id = Column(Integer, ForeignKey("assessments.id"), nullable=False)
+    criterion_id = Column(Integer, ForeignKey("assessment_criteria.id"), nullable=False)
+    score = Column(Float, default=0.0)
+    comments = Column(Text)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    assessment = relationship("Assessment", back_populates="scores")
+    criterion = relationship("AssessmentCriterion", back_populates="scores")
+
+
+class VolunteerCertification(Base):
+    __tablename__ = "volunteer_certifications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    volunteer_id = Column(Integer, ForeignKey("volunteers.id"), nullable=False)
+    topic_id = Column(Integer, ForeignKey("assessment_topics.id"), nullable=False)
+    assessment_id = Column(Integer, ForeignKey("assessments.id"))
+    certificate_no = Column(String(50), unique=True)
+    issued_date = Column(Date, default=date.today)
+    expiry_date = Column(Date)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    volunteer = relationship("Volunteer", back_populates="certifications")
+    topic = relationship("AssessmentTopic", back_populates="certifications")
+    assessment = relationship("Assessment")
 
 
 class Training(Base):
@@ -114,16 +281,26 @@ class Assessment(Base):
     __tablename__ = "assessments"
 
     id = Column(Integer, primary_key=True, index=True)
-    volunteer_id = Column(Integer, ForeignKey("volunteers.id"))
+    volunteer_id = Column(Integer, ForeignKey("volunteers.id"), nullable=False)
+    topic_id = Column(Integer, ForeignKey("assessment_topics.id"))
+    training_batch_id = Column(Integer, ForeignKey("training_batches.id"))
+    parent_assessment_id = Column(Integer, ForeignKey("assessments.id"))
     assessment_date = Column(Date, nullable=False)
     topic = Column(String(100))
     score = Column(Float)
     result = Column(SAEnum(AssessmentResult), default=AssessmentResult.PENDING)
+    is_retake = Column(Boolean, default=False)
+    attempt_no = Column(Integer, default=1)
     examiner = Column(String(50))
     comments = Column(Text)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     volunteer = relationship("Volunteer", back_populates="assessments")
+    topic_obj = relationship("AssessmentTopic", back_populates="assessments")
+    training_batch = relationship("TrainingBatch", back_populates="assessments")
+    parent_assessment = relationship("Assessment", remote_side=[id])
+    scores = relationship("AssessmentScore", back_populates="assessment", cascade="all, delete-orphan")
+    certification = relationship("VolunteerCertification", back_populates="assessment", uselist=False)
 
 
 class TimeSlot(Base):

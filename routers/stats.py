@@ -216,3 +216,129 @@ def get_monthly_stats(year: int = None, months: int = 12, db: Session = Depends(
         ))
 
     return result[-months:]
+
+
+@router.get("/training-batches", response_model=List[schemas.TrainingBatchStats])
+def get_training_batch_stats(db: Session = Depends(get_db)):
+    batches = db.query(models.TrainingBatch).order_by(models.TrainingBatch.created_at.desc()).all()
+    result = []
+
+    for batch in batches:
+        total_sessions = db.query(func.count(models.TrainingSession.id)).filter(
+            models.TrainingSession.batch_id == batch.id
+        ).scalar() or 0
+
+        enrollment_count = db.query(func.count(models.Enrollment.id)).filter(
+            models.Enrollment.batch_id == batch.id,
+            models.Enrollment.status.in_([models.EnrollmentStatus.ENROLLED, models.EnrollmentStatus.COMPLETED])
+        ).scalar() or 0
+
+        enrollment_ids = [e.id for e in db.query(models.Enrollment).filter(
+            models.Enrollment.batch_id == batch.id
+        ).all()]
+
+        total_attendance_marked = 0
+        attended_count = 0
+        if enrollment_ids and total_sessions > 0:
+            total_possible = enrollment_count * total_sessions
+            attended_count = db.query(func.count(models.SessionAttendance.id)).filter(
+                models.SessionAttendance.enrollment_id.in_(enrollment_ids),
+                models.SessionAttendance.attended == True
+            ).scalar() or 0
+            total_attendance_marked = attended_count
+
+        attendance_rate = None
+        if total_sessions > 0 and enrollment_count > 0:
+            total_possible = total_sessions * enrollment_count
+            if total_possible > 0:
+                attendance_rate = round(attended_count / total_possible * 100, 2)
+
+        eligible_count = 0
+        if total_sessions > 0:
+            enrollments = db.query(models.Enrollment).filter(
+                models.Enrollment.batch_id == batch.id
+            ).all()
+            for en in enrollments:
+                en_attended = db.query(func.count(models.SessionAttendance.id)).filter(
+                    models.SessionAttendance.enrollment_id == en.id,
+                    models.SessionAttendance.attended == True
+                ).scalar() or 0
+                rate = en_attended / total_sessions * 100 if total_sessions > 0 else 0
+                if rate >= batch.min_attendance_rate:
+                    eligible_count += 1
+
+        batch_assessments = db.query(models.Assessment).filter(
+            models.Assessment.training_batch_id == batch.id
+        ).all()
+        assessment_count = len(batch_assessments)
+
+        first_time_pass = [a for a in batch_assessments if not a.is_retake]
+        first_time_pass_count = sum(1 for a in first_time_pass if a.result == models.AssessmentResult.PASSED)
+
+        first_time_pass_rate = None
+        if len(first_time_pass) > 0:
+            first_time_pass_rate = round(first_time_pass_count / len(first_time_pass) * 100, 2)
+
+        topic_name = batch.topic.name if batch.topic else None
+
+        result.append(schemas.TrainingBatchStats(
+            batch_id=batch.id,
+            batch_name=batch.name,
+            topic_name=topic_name,
+            total_sessions=total_sessions,
+            enrollment_count=enrollment_count,
+            total_attendance_marked=attended_count,
+            attendance_rate=attendance_rate,
+            eligible_count=eligible_count,
+            assessment_count=assessment_count,
+            first_time_pass_count=first_time_pass_count,
+            first_time_pass_rate=first_time_pass_rate
+        ))
+
+    return result
+
+
+@router.get("/assessment-topics", response_model=List[schemas.TopicAssessmentStats])
+def get_topic_assessment_stats(db: Session = Depends(get_db)):
+    topics = db.query(models.AssessmentTopic).all()
+    result = []
+
+    for topic in topics:
+        total = db.query(models.Assessment).filter(
+            models.Assessment.topic_id == topic.id,
+            models.Assessment.result != models.AssessmentResult.PENDING
+        ).all()
+        total_assessments = len(total)
+
+        first_time = [a for a in total if not a.is_retake]
+        first_time_count = len(first_time)
+        first_time_pass_count = sum(1 for a in first_time if a.result == models.AssessmentResult.PASSED)
+
+        retake = [a for a in total if a.is_retake]
+        retake_count = len(retake)
+        retake_pass_count = sum(1 for a in retake if a.result == models.AssessmentResult.PASSED)
+
+        total_pass_count = first_time_pass_count + retake_pass_count
+
+        first_time_pass_rate = None
+        if first_time_count > 0:
+            first_time_pass_rate = round(first_time_pass_count / first_time_count * 100, 2)
+
+        total_pass_rate = None
+        if total_assessments > 0:
+            total_pass_rate = round(total_pass_count / total_assessments * 100, 2)
+
+        result.append(schemas.TopicAssessmentStats(
+            topic_id=topic.id,
+            topic_name=topic.name,
+            total_assessments=total_assessments,
+            first_time_count=first_time_count,
+            first_time_pass_count=first_time_pass_count,
+            first_time_pass_rate=first_time_pass_rate,
+            retake_count=retake_count,
+            retake_pass_count=retake_pass_count,
+            total_pass_count=total_pass_count,
+            total_pass_rate=total_pass_rate
+        ))
+
+    return result

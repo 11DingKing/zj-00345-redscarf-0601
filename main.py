@@ -34,21 +34,21 @@ app.include_router(stats.router)
 def root():
     return {
         "name": "红领巾讲解员志愿者管理系统",
-        "version": "1.0.0",
-        "description": "纪念馆红领巾讲解员志愿者服务端管理系统",
+        "version": "2.0.0",
+        "description": "纪念馆红领巾讲解员志愿者服务端管理系统，支持培训期次排期、课次出勤、考核题库按项打分、讲解资格发放等全流程精细化管理",
         "docs": "/docs",
         "redoc": "/redoc",
         "status_flow": [
-            "报名待审 → 培训中 → 待考核 → 已持证 → 已停用"
+            "报名待审(审核通过) → 培训中(报名入班→按课次出勤→出勤率达标) → 待考核(安排考核→考官按评分项打分) → 已持证(通过→发对应主题资格证 / 不通过→退回培训中可补考) → 已停用"
         ],
         "api_groups": [
             "志愿者管理 (/api/volunteers)",
-            "培训管理 (/api/trainings)",
-            "考核管理 (/api/assessments)",
+            "培训管理 - 期次/课次/报名入班/课次出勤 (/api/trainings/batches, /sessions, /enrollments)",
+            "考核管理 - 主题/评分项/题库/按项打分/补考/资格证 (/api/assessments/topics, /criteria, /questions, /submit-scores, /retake, /certifications)",
             "讲解时段 (/api/time-slots)",
             "服务记录 (/api/service-records)",
             "基础数据 - 学校 & 星级 (/api/schools, /api/star-levels)",
-            "统计分析 (/api/stats)"
+            "统计分析 - 含各期培训出勤率与考核一次通过率 (/api/stats/training-batches, /assessment-topics)"
         ]
     }
 

@@ -1,7 +1,7 @@
 from pydantic import BaseModel, Field
 from datetime import date, datetime
 from typing import Optional, List
-from models import VolunteerStatus, AssessmentResult, TimeSlotStatus
+from models import VolunteerStatus, AssessmentResult, TimeSlotStatus, TrainingBatchStatus, EnrollmentStatus
 
 
 class SchoolBase(BaseModel):
@@ -277,7 +277,333 @@ class OverviewStats(BaseModel):
     this_month_service_hours: float
 
 
+class AssessmentTopicBase(BaseModel):
+    name: str
+    description: Optional[str] = None
+    pass_score: float = 60.0
+    is_active: bool = True
+
+
+class AssessmentTopicCreate(AssessmentTopicBase):
+    pass
+
+
+class AssessmentTopicUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    pass_score: Optional[float] = None
+    is_active: Optional[bool] = None
+
+
+class AssessmentTopic(AssessmentTopicBase):
+    id: int
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class TrainingBatchBase(BaseModel):
+    name: str
+    topic_id: Optional[int] = None
+    description: Optional[str] = None
+    min_attendance_rate: float = 80.0
+    capacity: int = 30
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+
+
+class TrainingBatchCreate(TrainingBatchBase):
+    pass
+
+
+class TrainingBatchUpdate(BaseModel):
+    name: Optional[str] = None
+    topic_id: Optional[int] = None
+    description: Optional[str] = None
+    min_attendance_rate: Optional[float] = None
+    capacity: Optional[int] = None
+    status: Optional[TrainingBatchStatus] = None
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+
+
+class TrainingBatch(TrainingBatchBase):
+    id: int
+    status: TrainingBatchStatus
+    created_at: datetime
+    updated_at: datetime
+    topic: Optional[AssessmentTopic] = None
+
+    class Config:
+        from_attributes = True
+
+
+class TrainingSessionBase(BaseModel):
+    batch_id: int
+    session_no: int
+    title: str
+    session_date: date
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    location: Optional[str] = None
+    trainer: Optional[str] = None
+    content: Optional[str] = None
+
+
+class TrainingSessionCreate(TrainingSessionBase):
+    pass
+
+
+class TrainingSessionUpdate(BaseModel):
+    title: Optional[str] = None
+    session_date: Optional[date] = None
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    location: Optional[str] = None
+    trainer: Optional[str] = None
+    content: Optional[str] = None
+
+
+class TrainingSession(TrainingSessionBase):
+    id: int
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class TrainingBatchDetail(TrainingBatch):
+    sessions: List[TrainingSession] = []
+    enrollment_count: int = 0
+
+
+class EnrollmentBase(BaseModel):
+    volunteer_id: int
+    batch_id: int
+    notes: Optional[str] = None
+
+
+class EnrollmentCreate(EnrollmentBase):
+    pass
+
+
+class Enrollment(EnrollmentBase):
+    id: int
+    status: EnrollmentStatus
+    enrolled_at: datetime
+    completed_at: Optional[datetime] = None
+    volunteer: Optional["Volunteer"] = None
+
+    class Config:
+        from_attributes = True
+
+
+class EnrollmentDetail(Enrollment):
+    batch: Optional[TrainingBatch] = None
+    attendance_count: int = 0
+    total_sessions: int = 0
+    attendance_rate: Optional[float] = None
+    eligible_for_assessment: bool = False
+
+
+class BatchEnroll(BaseModel):
+    volunteer_ids: List[int]
+    batch_id: int
+
+
+class SessionAttendanceBase(BaseModel):
+    enrollment_id: int
+    session_id: int
+    volunteer_id: int
+    attended: bool = False
+    late: bool = False
+    leave_early: bool = False
+    remarks: Optional[str] = None
+
+
+class SessionAttendanceCreate(SessionAttendanceBase):
+    pass
+
+
+class SessionAttendanceUpdate(BaseModel):
+    attended: Optional[bool] = None
+    late: Optional[bool] = None
+    leave_early: Optional[bool] = None
+    remarks: Optional[str] = None
+
+
+class SessionAttendance(SessionAttendanceBase):
+    id: int
+    checked_at: Optional[datetime] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class SessionAttendanceWithVolunteer(SessionAttendance):
+    volunteer: Optional["Volunteer"] = None
+
+
+class AssessmentCriterionBase(BaseModel):
+    topic_id: int
+    name: str
+    description: Optional[str] = None
+    max_score: float = 20.0
+    sort_order: int = 0
+
+
+class AssessmentCriterionCreate(AssessmentCriterionBase):
+    pass
+
+
+class AssessmentCriterionUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    max_score: Optional[float] = None
+    sort_order: Optional[int] = None
+
+
+class AssessmentCriterion(AssessmentCriterionBase):
+    id: int
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class AssessmentQuestionBase(BaseModel):
+    topic_id: int
+    question: str
+    reference_answer: Optional[str] = None
+    sort_order: int = 0
+
+
+class AssessmentQuestionCreate(AssessmentQuestionBase):
+    pass
+
+
+class AssessmentQuestionUpdate(BaseModel):
+    question: Optional[str] = None
+    reference_answer: Optional[str] = None
+    sort_order: Optional[int] = None
+
+
+class AssessmentQuestion(AssessmentQuestionBase):
+    id: int
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class AssessmentScoreBase(BaseModel):
+    assessment_id: int
+    criterion_id: int
+    score: float = 0.0
+    comments: Optional[str] = None
+
+
+class AssessmentScoreCreate(AssessmentScoreBase):
+    pass
+
+
+class AssessmentScoreUpdate(BaseModel):
+    score: Optional[float] = None
+    comments: Optional[str] = None
+
+
+class AssessmentScore(AssessmentScoreBase):
+    id: int
+    created_at: datetime
+    criterion: Optional[AssessmentCriterion] = None
+
+    class Config:
+        from_attributes = True
+
+
+class AssessmentDetail(Assessment):
+    scores: List[AssessmentScore] = []
+    topic_obj: Optional[AssessmentTopic] = None
+
+
+class AssessmentCreateV2(BaseModel):
+    volunteer_id: int
+    topic_id: Optional[int] = None
+    training_batch_id: Optional[int] = None
+    assessment_date: date
+    examiner: Optional[str] = None
+    comments: Optional[str] = None
+
+
+class AssessmentSubmitScores(BaseModel):
+    scores: List[AssessmentScoreCreate]
+    result: Optional[AssessmentResult] = None
+    examiner: Optional[str] = None
+    comments: Optional[str] = None
+
+
+class VolunteerCertificationBase(BaseModel):
+    volunteer_id: int
+    topic_id: int
+    assessment_id: Optional[int] = None
+    expiry_date: Optional[date] = None
+
+
+class VolunteerCertificationCreate(VolunteerCertificationBase):
+    pass
+
+
+class VolunteerCertification(VolunteerCertificationBase):
+    id: int
+    certificate_no: Optional[str] = None
+    issued_date: date
+    is_active: bool
+    created_at: datetime
+    topic: Optional[AssessmentTopic] = None
+
+    class Config:
+        from_attributes = True
+
+
+class VolunteerDetailV2(VolunteerDetail):
+    enrollments: List[Enrollment] = []
+    certifications: List[VolunteerCertification] = []
+
+
+class TrainingBatchStats(BaseModel):
+    batch_id: int
+    batch_name: str
+    topic_name: Optional[str] = None
+    total_sessions: int
+    enrollment_count: int
+    total_attendance_marked: int
+    attendance_rate: Optional[float] = None
+    eligible_count: int = 0
+    assessment_count: int = 0
+    first_time_pass_count: int = 0
+    first_time_pass_rate: Optional[float] = None
+
+
+class TopicAssessmentStats(BaseModel):
+    topic_id: int
+    topic_name: str
+    total_assessments: int
+    first_time_count: int
+    first_time_pass_count: int
+    first_time_pass_rate: Optional[float] = None
+    retake_count: int
+    retake_pass_count: int
+    total_pass_count: int
+    total_pass_rate: Optional[float] = None
+
+
 Volunteer.model_rebuild()
 VolunteerDetail.model_rebuild()
 Training.model_rebuild()
 TrainingBrief.model_rebuild()
+Enrollment.model_rebuild()
+TrainingBatchDetail.model_rebuild()
+SessionAttendanceWithVolunteer.model_rebuild()
+VolunteerDetailV2.model_rebuild()
