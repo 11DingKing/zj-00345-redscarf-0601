@@ -116,6 +116,83 @@ for v in certified:
     cert_names = [c["certificate_no"] for c in certs]
     print(f"  ✅ {v['name']}: {len(certs)}张资格证 {cert_names}")
 
+print("\n[11/18] 权益商品列表...")
+r = client.get("/api/benefits/")
+assert r.status_code == 200
+benefits = r.json()
+print(f"  ✅ {len(benefits)}个权益商品")
+for b in benefits[:5]:
+    print(f"    - {b['name']} [{b['benefit_type']}] {b['points_cost']}积分 库存{b['stock']}")
+badge_id = [b["id"] for b in benefits if b["benefit_type"] == "纪念徽章"][0]
+priority_id = [b["id"] for b in benefits if b["benefit_type"] == "优先认领时段"][0]
+
+print("\n[12/18] 获取持证志愿者（用于积分和兑换测试）...")
+r = client.get("/api/volunteers")
+assert r.status_code == 200
+vols = r.json()
+certified_vols = [v for v in vols if v["status"] == "已持证"]
+test_vol = certified_vols[0]
+print(f"  ✅ 选择测试志愿者: {test_vol['name']} (ID:{test_vol['id']})")
+
+print("\n[13/18] 查询志愿者积分...")
+r = client.get(f"/api/points/volunteer/{test_vol['id']}")
+assert r.status_code == 200
+points_data = r.json()
+print(f"  ✅ 积分余额: {points_data['points_balance']}, 累计获得: {points_data['total_earned']}, 累计消耗: {points_data['total_spent']}")
+
+print("\n[14/18] 积分统计...")
+r = client.get("/api/stats/points")
+assert r.status_code == 200
+points_stats = r.json()
+print(f"  ✅ 总发放积分: {points_stats['total_points_earned']}, 总消耗: {points_stats['total_points_spent']}, 净积分: {points_stats['net_points']}")
+
+print("\n[15/18] 兑换权益商品...")
+if points_data["points_balance"] >= 30:
+    r = client.post("/api/benefits/exchanges", json={
+        "volunteer_id": test_vol["id"],
+        "benefit_id": [b["id"] for b in benefits if b["benefit_type"] == "其他权益"][0],
+        "quantity": 1,
+        "delivery_info": "测试兑换",
+        "notes": "API测试"
+    })
+    assert r.status_code == 200, f"失败: {r.status_code} {r.text}"
+    exchange = r.json()
+    print(f"  ✅ 兑换成功: #{exchange['id']} 花费{exchange['points_spent']}积分 状态={exchange['status']}")
+
+    r = client.get(f"/api/points/volunteer/{test_vol['id']}")
+    new_balance = r.json()["points_balance"]
+    print(f"  ✅ 兑换后积分余额: {new_balance}")
+else:
+    print(f"  ⏭️  跳过（积分不足）")
+
+print("\n[16/18] 兑换统计...")
+r = client.get("/api/stats/exchanges")
+assert r.status_code == 200
+exchange_stats = r.json()
+print(f"  ✅ 总兑换: {exchange_stats['total_exchanges']}次, 待处理: {exchange_stats['pending_exchanges']}, 已完成: {exchange_stats['completed_exchanges']}")
+print(f"     已取消: {exchange_stats['cancelled_exchanges']}, 总消耗积分: {exchange_stats['total_points_spent']}")
+
+print("\n[17/18] 家长入口登录...")
+r = client.post("/api/parents/login", json={
+    "parent_phone": test_vol["parent_phone"],
+    "volunteer_name": test_vol["name"]
+})
+assert r.status_code == 200, f"失败: {r.status_code} {r.text}"
+login_data = r.json()
+print(f"  ✅ 找到 {len(login_data['volunteers'])} 个孩子")
+for v in login_data["volunteers"]:
+    print(f"    - {v['name']} ({v['school_name']} {v['grade']})")
+
+print("\n[18/18] 家长查看孩子全景数据...")
+r = client.get(f"/api/parents/volunteer/{test_vol['id']}?parent_phone={test_vol['parent_phone']}")
+assert r.status_code == 200, f"失败: {r.status_code} {r.text}"
+parent_view = r.json()
+v = parent_view["volunteer"]
+print(f"  ✅ 孩子信息: {v['name']} 状态={v['status']} 星级={v['star_level_name']}")
+print(f"     服务时长: {v['total_service_hours']}小时  积分余额: {v['points_balance']}")
+print(f"     服务记录: {len(parent_view['service_records'])}条  培训记录: {len(parent_view['training_records'])}条")
+print(f"     星级证书: {len(parent_view['certificates'])}张  积分记录: {len(parent_view['points_records'])}条  兑换记录: {len(parent_view['exchanges'])}条")
+
 print("\n" + "=" * 60)
-print("🎉 全部 10 项 API 测试通过！")
+print("🎉 全部 18 项 API 测试通过！")
 print("=" * 60)

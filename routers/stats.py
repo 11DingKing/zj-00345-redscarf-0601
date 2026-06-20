@@ -342,3 +342,220 @@ def get_topic_assessment_stats(db: Session = Depends(get_db)):
         ))
 
     return result
+
+
+@router.get("/points", response_model=schemas.PointsStats)
+def get_points_stats(db: Session = Depends(get_db)):
+    total_earned = db.query(func.sum(models.PointsRecord.points_amount)).filter(
+        models.PointsRecord.points_type == models.PointsType.EARN
+    ).scalar() or 0
+
+    total_spent = db.query(func.sum(models.PointsRecord.points_amount)).filter(
+        models.PointsRecord.points_type == models.PointsType.SPEND
+    ).scalar() or 0
+
+    earn_count = db.query(func.count(models.PointsRecord.id)).filter(
+        models.PointsRecord.points_type == models.PointsType.EARN
+    ).scalar() or 0
+
+    spend_count = db.query(func.count(models.PointsRecord.id)).filter(
+        models.PointsRecord.points_type == models.PointsType.SPEND
+    ).scalar() or 0
+
+    return schemas.PointsStats(
+        total_points_earned=total_earned,
+        total_points_spent=total_spent,
+        net_points=total_earned - total_spent,
+        earn_count=earn_count,
+        spend_count=spend_count
+    )
+
+
+@router.get("/points/monthly")
+def get_monthly_points_stats(year: int = None, months: int = 12, db: Session = Depends(get_db)):
+    today = date.today()
+    if not year:
+        year = today.year
+
+    result = []
+    for m in range(1, 13):
+        if m > today.month and year >= today.year:
+            continue
+        month_start = date(year, m, 1)
+        from calendar import monthrange
+        last_day = monthrange(year, m)[1]
+        month_end = date(year, m, last_day)
+
+        earned = db.query(func.sum(models.PointsRecord.points_amount)).filter(
+            and_(
+                models.PointsRecord.created_at >= month_start,
+                models.PointsRecord.created_at <= month_end,
+                models.PointsRecord.points_type == models.PointsType.EARN
+            )
+        ).scalar() or 0
+
+        spent = db.query(func.sum(models.PointsRecord.points_amount)).filter(
+            and_(
+                models.PointsRecord.created_at >= month_start,
+                models.PointsRecord.created_at <= month_end,
+                models.PointsRecord.points_type == models.PointsType.SPEND
+            )
+        ).scalar() or 0
+
+        earn_count = db.query(func.count(models.PointsRecord.id)).filter(
+            and_(
+                models.PointsRecord.created_at >= month_start,
+                models.PointsRecord.created_at <= month_end,
+                models.PointsRecord.points_type == models.PointsType.EARN
+            )
+        ).scalar() or 0
+
+        spend_count = db.query(func.count(models.PointsRecord.id)).filter(
+            and_(
+                models.PointsRecord.created_at >= month_start,
+                models.PointsRecord.created_at <= month_end,
+                models.PointsRecord.points_type == models.PointsType.SPEND
+            )
+        ).scalar() or 0
+
+        result.append({
+            "year": year,
+            "month": m,
+            "points_earned": earned,
+            "points_spent": spent,
+            "net_points": earned - spent,
+            "earn_count": earn_count,
+            "spend_count": spend_count
+        })
+
+    return result[-months:]
+
+
+@router.get("/points/by-source")
+def get_points_by_source(db: Session = Depends(get_db)):
+    sources = [s for s in models.PointsSource]
+    result = []
+
+    for source in sources:
+        total_earned = db.query(func.sum(models.PointsRecord.points_amount)).filter(
+            models.PointsRecord.source == source,
+            models.PointsRecord.points_type == models.PointsType.EARN
+        ).scalar() or 0
+
+        total_spent = db.query(func.sum(models.PointsRecord.points_amount)).filter(
+            models.PointsRecord.source == source,
+            models.PointsRecord.points_type == models.PointsType.SPEND
+        ).scalar() or 0
+
+        count = db.query(func.count(models.PointsRecord.id)).filter(
+            models.PointsRecord.source == source
+        ).scalar() or 0
+
+        result.append({
+            "source": source.value,
+            "source_name": source.name,
+            "total_earned": total_earned,
+            "total_spent": total_spent,
+            "net": total_earned - total_spent,
+            "record_count": count
+        })
+
+    return result
+
+
+@router.get("/exchanges", response_model=schemas.ExchangeStats)
+def get_exchange_stats(db: Session = Depends(get_db)):
+    total_exchanges = db.query(func.count(models.BenefitExchange.id)).scalar() or 0
+    pending_exchanges = db.query(func.count(models.BenefitExchange.id)).filter(
+        models.BenefitExchange.status == models.ExchangeStatus.PENDING
+    ).scalar() or 0
+    completed_exchanges = db.query(func.count(models.BenefitExchange.id)).filter(
+        models.BenefitExchange.status == models.ExchangeStatus.COMPLETED
+    ).scalar() or 0
+    cancelled_exchanges = db.query(func.count(models.BenefitExchange.id)).filter(
+        models.BenefitExchange.status == models.ExchangeStatus.CANCELLED
+    ).scalar() or 0
+    total_points_spent = db.query(func.sum(models.BenefitExchange.points_spent)).scalar() or 0
+
+    return schemas.ExchangeStats(
+        total_exchanges=total_exchanges,
+        pending_exchanges=pending_exchanges,
+        completed_exchanges=completed_exchanges,
+        cancelled_exchanges=cancelled_exchanges,
+        total_points_spent=total_points_spent
+    )
+
+
+@router.get("/exchanges/by-benefit", response_model=List[schemas.BenefitStats])
+def get_exchange_by_benefit(db: Session = Depends(get_db)):
+    benefits = db.query(models.Benefit).all()
+    result = []
+
+    for benefit in benefits:
+        exchanges = db.query(models.BenefitExchange).filter(
+            models.BenefitExchange.benefit_id == benefit.id,
+            models.BenefitExchange.status != models.ExchangeStatus.CANCELLED
+        ).all()
+
+        total_exchanged = len(exchanges)
+        total_quantity = sum(e.quantity for e in exchanges)
+        total_points = sum(e.points_spent for e in exchanges)
+
+        result.append(schemas.BenefitStats(
+            benefit_id=benefit.id,
+            benefit_name=benefit.name,
+            benefit_type=benefit.benefit_type,
+            total_exchanged=total_exchanged,
+            total_quantity=total_quantity,
+            total_points=total_points
+        ))
+
+    return sorted(result, key=lambda x: -x.total_points)
+
+
+@router.get("/exchanges/monthly")
+def get_monthly_exchange_stats(year: int = None, months: int = 12, db: Session = Depends(get_db)):
+    today = date.today()
+    if not year:
+        year = today.year
+
+    result = []
+    for m in range(1, 13):
+        if m > today.month and year >= today.year:
+            continue
+        month_start = date(year, m, 1)
+        from calendar import monthrange
+        last_day = monthrange(year, m)[1]
+        month_end = date(year, m, last_day)
+
+        total_exchanges = db.query(func.count(models.BenefitExchange.id)).filter(
+            and_(
+                models.BenefitExchange.created_at >= month_start,
+                models.BenefitExchange.created_at <= month_end
+            )
+        ).scalar() or 0
+
+        completed_exchanges = db.query(func.count(models.BenefitExchange.id)).filter(
+            and_(
+                models.BenefitExchange.created_at >= month_start,
+                models.BenefitExchange.created_at <= month_end,
+                models.BenefitExchange.status == models.ExchangeStatus.COMPLETED
+            )
+        ).scalar() or 0
+
+        total_points = db.query(func.sum(models.BenefitExchange.points_spent)).filter(
+            and_(
+                models.BenefitExchange.created_at >= month_start,
+                models.BenefitExchange.created_at <= month_end
+            )
+        ).scalar() or 0
+
+        result.append({
+            "year": year,
+            "month": m,
+            "total_exchanges": total_exchanges,
+            "completed_exchanges": completed_exchanges,
+            "total_points_spent": total_points
+        })
+
+    return result[-months:]

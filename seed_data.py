@@ -17,8 +17,11 @@ def init_db():
 
 def recompute_volunteer_hours(db: Session):
     from sqlalchemy import func
+    from datetime import date
+
     star_levels = db.query(models.StarLevel).order_by(models.StarLevel.min_hours.desc()).all()
     volunteers = db.query(models.Volunteer).all()
+
     for volunteer in volunteers:
         total = db.query(func.sum(models.ServiceRecord.service_hours)).filter(
             models.ServiceRecord.volunteer_id == volunteer.id
@@ -30,6 +33,77 @@ def recompute_volunteer_hours(db: Session):
                 new_star = sl
                 break
         volunteer.star_level_id = new_star.id if new_star else None
+
+    db.flush()
+
+    service_records = db.query(models.ServiceRecord).all()
+    for sr in service_records:
+        base_points = int(sr.service_hours * 10)
+        rating_points = 0
+        if sr.teacher_rating and sr.teacher_rating >= 4:
+            rating_points = (sr.teacher_rating - 3) * 5
+        sr.points_awarded = base_points + rating_points
+
+        existing_points = db.query(models.PointsRecord).filter(
+            models.PointsRecord.service_record_id == sr.id
+        ).first()
+
+        if not existing_points and sr.points_awarded > 0:
+            db.add(models.PointsRecord(
+                volunteer_id=sr.volunteer_id,
+                points_type=models.PointsType.EARN,
+                points_amount=base_points,
+                source=models.PointsSource.SERVICE_COMPLETION,
+                description=f"完成讲解服务 {sr.service_hours}小时",
+                service_record_id=sr.id
+            ))
+
+            if rating_points > 0:
+                db.add(models.PointsRecord(
+                    volunteer_id=sr.volunteer_id,
+                    points_type=models.PointsType.EARN,
+                    points_amount=rating_points,
+                    source=models.PointsSource.TEACHER_RATING,
+                    description=f"老师好评 {sr.teacher_rating}星",
+                    service_record_id=sr.id
+                ))
+
+    db.flush()
+
+    for volunteer in volunteers:
+        total_earned = db.query(func.sum(models.PointsRecord.points_amount)).filter(
+            models.PointsRecord.volunteer_id == volunteer.id,
+            models.PointsRecord.points_type == models.PointsType.EARN
+        ).scalar() or 0
+        total_spent = db.query(func.sum(models.PointsRecord.points_amount)).filter(
+            models.PointsRecord.volunteer_id == volunteer.id,
+            models.PointsRecord.points_type == models.PointsType.SPEND
+        ).scalar() or 0
+        volunteer.points_balance = total_earned - total_spent
+
+        if volunteer.star_level_id:
+            existing_cert = db.query(models.StarCertificate).filter(
+                models.StarCertificate.volunteer_id == volunteer.id,
+                models.StarCertificate.star_level_id == volunteer.star_level_id,
+                models.StarCertificate.is_active == True
+            ).first()
+
+            if not existing_cert:
+                today = date.today()
+                prefix = f"STAR{volunteer.star_level_id:02d}{today.year}{today.month:02d}"
+                count = db.query(func.count(models.StarCertificate.id)).filter(
+                    models.StarCertificate.certificate_no.like(f"{prefix}%")
+                ).scalar() or 0
+                cert_no = f"{prefix}{(count + 1):04d}"
+
+                db.add(models.StarCertificate(
+                    volunteer_id=volunteer.id,
+                    star_level_id=volunteer.star_level_id,
+                    certificate_no=cert_no,
+                    total_hours=volunteer.total_service_hours,
+                    is_active=True
+                ))
+
     db.commit()
 
 
@@ -583,6 +657,83 @@ def seed_data(db: Session):
             ri += 1
 
     db.add_all(service_records)
+
+    benefits = [
+        models.Benefit(
+            name="一星纪念徽章",
+            benefit_type=models.BenefitType.BADGE,
+            description="达到一星级讲解员可兑换，精美金属纪念徽章",
+            points_cost=100,
+            stock=100,
+            is_active=True,
+            sort_order=1
+        ),
+        models.Benefit(
+            name="二星纪念徽章",
+            benefit_type=models.BenefitType.BADGE,
+            description="达到二星级讲解员可兑换，镀银纪念徽章",
+            points_cost=200,
+            stock=80,
+            is_active=True,
+            sort_order=2
+        ),
+        models.Benefit(
+            name="三星纪念徽章",
+            benefit_type=models.BenefitType.BADGE,
+            description="达到三星级讲解员可兑换，镀金纪念徽章",
+            points_cost=350,
+            stock=50,
+            is_active=True,
+            sort_order=3
+        ),
+        models.Benefit(
+            name="四星纪念徽章",
+            benefit_type=models.BenefitType.BADGE,
+            description="达到四星级讲解员可兑换，镶钻纪念徽章",
+            points_cost=500,
+            stock=30,
+            is_active=True,
+            sort_order=4
+        ),
+        models.Benefit(
+            name="五星金牌纪念章",
+            benefit_type=models.BenefitType.BADGE,
+            description="达到五星级讲解员可兑换，纯金纪念徽章",
+            points_cost=800,
+            stock=10,
+            is_active=True,
+            sort_order=5
+        ),
+        models.Benefit(
+            name="周末热门时段优先认领券",
+            benefit_type=models.BenefitType.PRIORITY_SLOT,
+            description="使用后可优先认领一个周末热门讲解时段",
+            points_cost=50,
+            stock=200,
+            is_active=True,
+            sort_order=6
+        ),
+        models.Benefit(
+            name="节假日热门时段优先认领券",
+            benefit_type=models.BenefitType.PRIORITY_SLOT,
+            description="使用后可优先认领一个节假日热门讲解时段",
+            points_cost=80,
+            stock=100,
+            is_active=True,
+            sort_order=7
+        ),
+        models.Benefit(
+            name="定制讲解员专属笔记本",
+            benefit_type=models.BenefitType.OTHER,
+            description="印有纪念馆logo的专属笔记本，记录讲解心得",
+            points_cost=30,
+            stock=150,
+            is_active=True,
+            sort_order=8
+        ),
+    ]
+    db.add_all(benefits)
+
     db.commit()
     print("种子数据创建完成！")
     print(f"  - 学校: {db.query(models.School).count()} 所")
@@ -600,3 +751,4 @@ def seed_data(db: Session):
     print(f"  - 评分明细: {db.query(models.AssessmentScore).count()} 条")
     print(f"  - 讲解资格证: {db.query(models.VolunteerCertification).count()} 张")
     print(f"  - 服务记录: {db.query(models.ServiceRecord).count()} 条")
+    print(f"  - 权益商品: {db.query(models.Benefit).count()} 个")

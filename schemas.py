@@ -1,7 +1,10 @@
 from pydantic import BaseModel, Field
 from datetime import date, datetime
 from typing import Optional, List
-from models import VolunteerStatus, AssessmentResult, TimeSlotStatus, TrainingBatchStatus, EnrollmentStatus
+from models import (
+    VolunteerStatus, AssessmentResult, TimeSlotStatus, TrainingBatchStatus, EnrollmentStatus,
+    PointsType, PointsSource, BenefitType, ExchangeStatus
+)
 
 
 class SchoolBase(BaseModel):
@@ -599,6 +602,204 @@ class TopicAssessmentStats(BaseModel):
     total_pass_rate: Optional[float] = None
 
 
+class PointsRecordBase(BaseModel):
+    volunteer_id: int
+    points_type: PointsType
+    points_amount: int
+    source: PointsSource
+    description: Optional[str] = None
+
+
+class PointsRecordCreate(PointsRecordBase):
+    service_record_id: Optional[int] = None
+    exchange_id: Optional[int] = None
+
+
+class PointsRecord(PointsRecordBase):
+    id: int
+    service_record_id: Optional[int] = None
+    exchange_id: Optional[int] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class VolunteerPoints(BaseModel):
+    volunteer_id: int
+    name: str
+    points_balance: int
+    total_earned: int
+    total_spent: int
+
+
+class BenefitBase(BaseModel):
+    name: str
+    benefit_type: BenefitType
+    description: Optional[str] = None
+    points_cost: int
+    stock: int = 0
+    is_active: bool = True
+    image_url: Optional[str] = None
+    sort_order: int = 0
+
+
+class BenefitCreate(BenefitBase):
+    pass
+
+
+class BenefitUpdate(BaseModel):
+    name: Optional[str] = None
+    benefit_type: Optional[BenefitType] = None
+    description: Optional[str] = None
+    points_cost: Optional[int] = None
+    stock: Optional[int] = None
+    is_active: Optional[bool] = None
+    image_url: Optional[str] = None
+    sort_order: Optional[int] = None
+
+
+class Benefit(BenefitBase):
+    id: int
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class BenefitExchangeBase(BaseModel):
+    volunteer_id: int
+    benefit_id: int
+    quantity: int = 1
+
+
+class BenefitExchangeCreate(BenefitExchangeBase):
+    delivery_info: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class BenefitExchangeUpdate(BaseModel):
+    status: Optional[ExchangeStatus] = None
+    delivery_info: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class BenefitExchange(BaseModel):
+    id: int
+    volunteer_id: int
+    benefit_id: int
+    points_spent: int
+    status: ExchangeStatus
+    quantity: int
+    delivery_info: Optional[str] = None
+    fulfilled_at: Optional[datetime] = None
+    notes: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    volunteer: Optional["Volunteer"] = None
+    benefit: Optional[Benefit] = None
+
+    class Config:
+        from_attributes = True
+
+
+class StarCertificateBase(BaseModel):
+    volunteer_id: int
+    star_level_id: int
+    total_hours: float
+
+
+class StarCertificateCreate(StarCertificateBase):
+    certificate_no: Optional[str] = None
+    issued_date: Optional[date] = None
+
+
+class StarCertificate(BaseModel):
+    id: int
+    volunteer_id: int
+    star_level_id: int
+    certificate_no: str
+    issued_date: date
+    total_hours: float
+    is_active: bool
+    created_at: datetime
+    star_level: Optional[StarLevel] = None
+
+    class Config:
+        from_attributes = True
+
+
+class ParentLogin(BaseModel):
+    parent_phone: str
+    volunteer_name: Optional[str] = None
+
+
+class ParentVolunteerSummary(BaseModel):
+    volunteer_id: int
+    name: str
+    status: VolunteerStatus
+    star_level_name: Optional[str] = None
+    total_service_hours: float
+    points_balance: int
+    registration_date: date
+    certification_date: Optional[date] = None
+
+
+class ParentServiceRecord(BaseModel):
+    id: int
+    service_date: date
+    service_hours: float
+    topic: Optional[str] = None
+    teacher_name: Optional[str] = None
+    teacher_rating: Optional[int] = None
+    teacher_comments: Optional[str] = None
+    points_awarded: int
+
+
+class ParentTrainingRecord(BaseModel):
+    batch_name: str
+    topic_name: Optional[str] = None
+    status: EnrollmentStatus
+    total_sessions: int
+    attended_sessions: int
+    attendance_rate: Optional[float] = None
+    eligible_for_assessment: bool
+
+
+class ParentView(BaseModel):
+    volunteer: ParentVolunteerSummary
+    service_records: List[ParentServiceRecord] = []
+    training_records: List[ParentTrainingRecord] = []
+    certificates: List[StarCertificate] = []
+    points_records: List[PointsRecord] = []
+    exchanges: List[BenefitExchange] = []
+
+
+class PointsStats(BaseModel):
+    total_points_earned: int
+    total_points_spent: int
+    net_points: int
+    earn_count: int
+    spend_count: int
+
+
+class ExchangeStats(BaseModel):
+    total_exchanges: int
+    pending_exchanges: int
+    completed_exchanges: int
+    cancelled_exchanges: int
+    total_points_spent: int
+
+
+class BenefitStats(BaseModel):
+    benefit_id: int
+    benefit_name: str
+    benefit_type: BenefitType
+    total_exchanged: int
+    total_quantity: int
+    total_points: int
+
+
 Volunteer.model_rebuild()
 VolunteerDetail.model_rebuild()
 Training.model_rebuild()
@@ -607,3 +808,4 @@ Enrollment.model_rebuild()
 TrainingBatchDetail.model_rebuild()
 SessionAttendanceWithVolunteer.model_rebuild()
 VolunteerDetailV2.model_rebuild()
+BenefitExchange.model_rebuild()
